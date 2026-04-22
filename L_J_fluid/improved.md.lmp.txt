@@ -1,0 +1,54 @@
+# 1) Initialization
+units lj
+dimension 3
+atom_style atomic
+boundary p p p
+# 2) System definition
+pair_style lj/cut 4.0
+read_data improved.min.data
+
+# 3) Settings
+region cyl_in cylinder z 0 0 10 INF INF side in
+region cyl_out cylinder z 0 0 10 INF INF side out
+group grp_t1 type 1 # 将所有类型 1 的原子划分为组 grp_t1
+group grp_t2 type 2 # 将所有类型 2 的原子划分为组 grp_t2
+group grp_in region cyl_in # 在圆柱内的原子划分为 grp_in
+group grp_out region cyl_out # 在圆柱外的原子划分为 grp_out
+group grp_t1_in intersect grp_t1 grp_in # 求交集：找出在圆柱内部的类型 1 原子
+group grp_t2_out intersect grp_t2 grp_out # 求交集：找出在圆柱外部的类型 2 原子
+
+#为了严谨
+delete_atoms group grp_t1_in # 删掉圆柱内部的 1 号原子
+delete_atoms group grp_t2_out # 删掉圆柱外部的 2 号原子
+
+# delete no longer needed groups
+group grp_in delete
+group grp_out delete
+group grp_t1_in delete
+group grp_t2_out delete
+
+variable n1_in equal count(grp_t1,cyl_in) # 实时统计圆柱内 1 号原子的数量
+variable n2_in equal count(grp_t2,cyl_in) # 实时统计圆柱内 2 号原子的数量
+
+# 计算 grp_t1 中每个原子在距离 2.0 范围内有多少个 grp_t2 原子
+compute coor12 grp_t1 coord/atom cutoff 2 group grp_t2
+# 将上述每个原子的配位数取平均值，得到一个全局标量
+compute sumcoor12 grp_t1 reduce ave c_coor12
+
+
+# 4) Monitoring
+thermo 1000
+thermo_style custom step temp pe ke etotal press v_n1_in v_n2_in c_sumcoor12
+
+dump 1 all atom 1000 improved_md.lammpstrj
+
+dump viz all image 1000 myimage-*.ppm type type shiny 0.1 box no 0.01 view 0 0 zoom 1.8 fsaa yes size 800 800
+dump_modify viz adiam 1 1 adiam 2 3 acolor 1 turquoise acolor 2 royalblue backcolor white
+
+# 5) Run
+#赋予原子一个速度，使其原子有个动能
+velocity all create 1.0 49284 mom yes dist gaussian
+fix mynve all nve
+fix mylgv all langevin 1.0 1.0 0.1 10917 zero yes
+timestep 0.005
+run 300000
